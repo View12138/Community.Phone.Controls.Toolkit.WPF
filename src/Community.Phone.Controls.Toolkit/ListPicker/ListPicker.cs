@@ -247,11 +247,21 @@ namespace Microsoft.Phone.Controls
         /// Identifies the SelectedIndex DependencyProperty.
         /// </summary>
         public static readonly DependencyProperty SelectedIndexProperty =
-            DependencyProperty.Register("SelectedIndex", typeof(int), typeof(ListPicker), new PropertyMetadata(-1, OnSelectedIndexChanged));
+            DependencyProperty.Register("SelectedIndex", typeof(int), typeof(ListPicker), new FrameworkPropertyMetadata(-1,FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, OnSelectedIndexChanged, OnCoerceSelectedIndex));
 
         private static void OnSelectedIndexChanged(DependencyObject o, DependencyPropertyChangedEventArgs e)
         {
             ((ListPicker)o).OnSelectedIndexChanged((int)e.OldValue, (int)e.NewValue);
+        }
+
+        private static object OnCoerceSelectedIndex(DependencyObject d, object value)
+        {
+            var s = (ListPicker)d;
+            if((value is int) && (int)value >= s.Items.Count)
+            {
+                return DependencyProperty.UnsetValue;
+            }
+            return value;
         }
 
         [SuppressMessage("Microsoft.Naming", "CA2204:Literals should be spelled correctly", MessageId = "SelectedIndex", Justification = "Property name.")]

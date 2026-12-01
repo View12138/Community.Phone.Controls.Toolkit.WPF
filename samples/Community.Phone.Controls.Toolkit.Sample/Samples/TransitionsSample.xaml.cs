@@ -104,8 +104,8 @@ namespace PhoneToolkitSample.Samples
 
         private void FamilySelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
         {
-            string family = (string)Family.SelectedItem;
-            Mode.Visibility = family.Equals("Roll") ? Visibility.Collapsed : Visibility.Visible;
+            string family = (string)Family.SelectedItem ?? string.Empty;
+            Mode?.Visibility = family.Equals("Roll") ? Visibility.Collapsed : Visibility.Visible;
         }
     }
 
