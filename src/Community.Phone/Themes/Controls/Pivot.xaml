@@ -6,10 +6,6 @@
     xmlns:controls="clr-namespace:Microsoft.Phone.Controls"
     xmlns:wpf="clr-namespace:System.Windows;assembly=PresentationFramework">
 
-    <ResourceDictionary.MergedDictionaries>
-        <!--<ResourceDictionary Source="/Community.Phone.Controls.Toolkit;component/Themes/Generic.xaml" />-->
-    </ResourceDictionary.MergedDictionaries>
-
     <Style x:Key="PivotTitleStyle" TargetType="ContentControl">
         <Setter Property="FontFamily" Value="{DynamicResource PhoneFontFamilySemiLight}" />
         <Setter Property="FontSize" Value="{DynamicResource PhoneFontSizeNormal}" />

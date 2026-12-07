@@ -5,4 +5,3 @@ using System.Windows;
     ResourceDictionaryLocation.SourceAssembly)]
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Community.Phone.Controls.Toolkit")]
-[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Community.Phone.Controls.Toolkit.Tests")]

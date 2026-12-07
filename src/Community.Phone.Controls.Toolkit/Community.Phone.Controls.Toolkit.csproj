@@ -50,7 +50,6 @@
 		<None Include="..\..\README.md" Pack="true" PackagePath="\" />
 		<None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
 		<None Include="..\..\THIRD-PARTY-NOTICES.md" Link="Properties\docs\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" />
-		<None Include="..\..\THIRD-PARTY-NOTICES_zh-CN.md" Link="Properties\docs\THIRD-PARTY-NOTICES_zh-CN.md" Pack="true" PackagePath="\" />
 		<None Include="..\..\docs\en\*.md" Link="Properties\docs\en\%(Filename)%(Extension)" Pack="true" PackagePath="docs\en\" />
 		<None Include="..\..\docs\zh-CN\*.md" Link="Properties\docs\zh-CN\%(Filename)%(Extension)" Pack="true" PackagePath="docs\zh-CN\" />
 	</ItemGroup>
