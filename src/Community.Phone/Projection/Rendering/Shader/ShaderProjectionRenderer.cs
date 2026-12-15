@@ -11,32 +11,17 @@ using System.Windows.Media.Media3D;
 
 namespace Microsoft.Phone.Controls
 {
-    /// <summary>
-    /// replacing its <see cref="UIElement.Effect"/> with a
-    /// <see cref="PerspectiveShaderEffect"/>.
-    /// </summary>
-    /// <remarks>
-    /// The element keeps its place in the visual and logical tree: nothing is
-    /// re-parented and no layout property is touched. The renderer owns exactly
-    /// one effect instance for the lifetime of the element and only rewrites its
-    /// shader constants, so an animated projection never allocates a new effect
-    /// or a new pixel shader.
-    /// </remarks>
+
     internal sealed class ShaderProjectionRenderer
     {
-        /// <summary>
-        /// Upper bound of the padded output surface, per axis. A projection
-        /// close to edge-on can push a corner arbitrarily far away; the surface
-        /// is cropped instead of allocating an unbounded render target.
-        /// </summary>
         internal const double MaxOutputExtent = 4096.0;
 
         private readonly UIElement _element;
-        private PerspectiveShaderEffect _effect;
-        private Projection _projection;
-        private Effect _previousEffect;
+        private PerspectiveShaderEffect? _effect;
+        private Projection? _projection;
+        private Effect? _previousEffect;
         private bool _hasPreviousEffect;
-        private Effect _blockedEffect;
+        private Effect? _blockedEffect;
         private bool _attached;
         private bool _released;
         private bool _restoreHitTestVisible;
@@ -44,17 +29,18 @@ namespace Microsoft.Phone.Controls
 
         private Size _frameSize;
         private Rect _frameOutput;
+        private Rect _frameContent;
         private HomographyMatrix _frameInverse;
         private bool _frameEnabled;
         private bool _hasFrame;
 
 
-        private void OnProjectionChanged(object sender, EventArgs e) => Invalidate();
+        private void OnProjectionChanged(object? sender, EventArgs e) => Invalidate();
         private void OnSizeChanged(object sender, SizeChangedEventArgs e) => Invalidate();
-        private void OnLayoutUpdated(object sender, EventArgs e) => Invalidate();
+        private void OnLayoutUpdated(object? sender, EventArgs e) => Invalidate();
         public ShaderProjectionRenderer(UIElement element)
         {
-            _element = element ?? throw new ArgumentNullException("element");
+            _element = element ?? throw new ArgumentNullException(nameof(element));
 
             if (element is FrameworkElement frameworkElement)
             {
@@ -84,10 +70,11 @@ namespace Microsoft.Phone.Controls
             Size size = _element.RenderSize;
             if (_element is FrameworkElement element)
             {
-                size = new Size(element.ActualWidth + element.Margin.Left + element.Margin.Right, 
-                    element.ActualHeight + element.Margin.Top + element.Margin.Bottom);
+                var width = Math.Max(0, element.ActualWidth + element.Margin.Left + element.Margin.Right);
+                var height = Math.Max(0, element.ActualHeight + element.Margin.Top + element.Margin.Bottom);
+                size = new Size(width, height);
             }
-            Projection projection = _element.Projection;
+            Projection? projection = _element.Projection;
 
             if (projection == null || size.Width <= 0 || size.Height <= 0)
             {
@@ -102,25 +89,33 @@ namespace Microsoft.Phone.Controls
             }
 
             Matrix3D matrix = projection.ToMatrix3D(size);
+            Rect content = GetContentBounds(_element, size);
+            Rect layout = new Rect(size);
 
             // The camera culls everything that is not in front of it. Testing
             // the plane center keeps a plane that straddles the camera from
             // rendering the mirrored ghost the homography alone would produce.
             if (ProjectionMath.GetPlaneDistance(matrix, _element.PerspectiveDepth) <= 0)
             {
-                ApplyFrame(size, HomographyMatrix.Identity, HomographyMatrix.Identity, new Rect(size), false);
+                ApplyFrame(size, HomographyMatrix.Identity, HomographyMatrix.Identity, content, content, default, false);
                 return;
             }
 
-            HomographyMatrix forward = ProjectionMath.CreateHomography(matrix, size, _element.PerspectiveDepth);
+            var forward = ProjectionMath.CreateHomography(matrix, size, _element.PerspectiveDepth);
             if (!forward.TryInvert(out HomographyMatrix inverse))
             {
-                ApplyFrame(size, HomographyMatrix.Identity, HomographyMatrix.Identity, new Rect(size), false);
+                ApplyFrame(size, HomographyMatrix.Identity, HomographyMatrix.Identity, content, content, default, false);
                 return;
             }
 
-            Rect output = ComputeOutput(forward.TransformBounds(new Rect(size)), size);
-            ApplyFrame(size, inverse, forward, output, true);
+            Rect projected = forward.TransformBounds(layout);
+            Rect surface = ComputeSurface(layout, content, projected);
+            var padding = new Thickness(
+                Math.Max(0, content.Left - surface.Left),
+                Math.Max(0, content.Top - surface.Top),
+                Math.Max(0, surface.Right - content.Right),
+                Math.Max(0, surface.Bottom - content.Bottom));
+            ApplyFrame(size, inverse, forward, surface, content, padding, true);
         }
 
         /// <summary>
@@ -145,18 +140,15 @@ namespace Microsoft.Phone.Controls
                 _element.LayoutUpdated -= OnLayoutUpdated;
             }
 
-            if (_projection != null)
-            {
-                _projection.ProjectionChanged -= OnProjectionChanged;
-                _projection = null;
-            }
+            _projection?.ProjectionChanged -= OnProjectionChanged;
+            _projection = null;
 
             Detach();
         }
 
-        private void ApplyFrame(Size size, HomographyMatrix inverse, HomographyMatrix forward, Rect output, bool enabled = false)
+        private void ApplyFrame(Size size, HomographyMatrix inverse, HomographyMatrix forward, Rect surface, Rect content, Thickness padding, bool enabled = false)
         {
-            if (_hasFrame && _frameEnabled == enabled && _frameSize == size && _frameOutput == output && _frameInverse.Equals(inverse))
+            if (_hasFrame && _frameEnabled == enabled && _frameSize == size && _frameOutput == surface && _frameContent == content && _frameInverse.Equals(inverse))
             {
                 return;
             }
@@ -166,10 +158,11 @@ namespace Microsoft.Phone.Controls
                 return;
             }
 
-            _effect.Update(inverse, forward, output, size, enabled);
+            _effect?.Update(inverse, forward, surface, padding, size, enabled);
 
             _frameSize = size;
-            _frameOutput = output;
+            _frameOutput = surface;
+            _frameContent = content;
             _frameInverse = inverse;
             _frameEnabled = enabled;
             _hasFrame = true;
@@ -243,6 +236,7 @@ namespace Microsoft.Phone.Controls
 
         private void ApplyHitTestPolicy(bool attached)
         {
+
             if (attached && _element.HitTestPolicy == HitTestPolicy.Disabled)
             {
                 if (!_restoreHitTestVisible)
@@ -263,32 +257,70 @@ namespace Microsoft.Phone.Controls
         }
 
 
-        private static Rect ComputeOutput(Rect projected, Size size)
+        /// <summary>
+        /// Returns the bounds of the element's rendered content in its own
+        /// coordinate space. WPF sizes an effect surface from these bounds
+        /// (expanded by the effect's padding), not from the layout size: a
+        /// TextBlock without a background, for example, only paints its glyph
+        /// ink bounds.
+        /// </summary>
+        private static Rect GetContentBounds(UIElement element, Size size)
         {
-            double maxWidth = Math.Max(MaxOutputExtent, size.Width);
-            double maxHeight = Math.Max(MaxOutputExtent, size.Height);
+            Rect bounds;
+            try
+            {
+                bounds = VisualTreeHelper.GetDescendantBounds(element);
+            }
+            catch
+            {
+                bounds = Rect.Empty;
+            }
+
+            if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0 ||
+                !double.IsFinite(bounds.X) || !double.IsFinite(bounds.Y) ||
+                !double.IsFinite(bounds.Width) || !double.IsFinite(bounds.Height))
+            {
+                return new Rect(size);
+            }
+
+            return bounds;
+        }
+
+        /// <summary>
+        /// Computes the surface covered by the effect. The shader treats the
+        /// surface as a rectangle in the element's local coordinate space that
+        /// maps the full layout bounds, so the surface must contain both the
+        /// layout bounds and the rendered content bounds and be expanded to
+        /// include the projected bounds. Padding is then derived from the
+        /// content bounds, because that is what WPF anchors the effect cell to.
+        /// </summary>
+        private static Rect ComputeSurface(Rect layout, Rect content, Rect projected)
+        {
+            Rect baseRect = Rect.Union(layout, content);
+            double maxWidth = Math.Max(MaxOutputExtent, baseRect.Width);
+            double maxHeight = Math.Max(MaxOutputExtent, baseRect.Height);
 
             if (projected.IsEmpty)
             {
                 // A corner maps to infinity: bound the surface symmetrically.
-                double padX = Math.Max(0, (maxWidth - size.Width) / 2.0);
-                double padY = Math.Max(0, (maxHeight - size.Height) / 2.0);
-                return new Rect(-padX, -padY, size.Width + (2 * padX), size.Height + (2 * padY));
+                double padX = Math.Max(0, (maxWidth - baseRect.Width) / 2.0);
+                double padY = Math.Max(0, (maxHeight - baseRect.Height) / 2.0);
+                return new Rect(baseRect.X - padX, baseRect.Y - padY, baseRect.Width + (2 * padX), baseRect.Height + (2 * padY));
             }
 
-            double left = Math.Min(0, projected.Left);
-            double top = Math.Min(0, projected.Top);
-            double right = Math.Max(size.Width, projected.Right);
-            double bottom = Math.Max(size.Height, projected.Bottom);
+            double left = Math.Min(baseRect.Left, projected.Left);
+            double top = Math.Min(baseRect.Top, projected.Top);
+            double right = Math.Max(baseRect.Right, projected.Right);
+            double bottom = Math.Max(baseRect.Bottom, projected.Bottom);
 
-            left = Math.Max(left, size.Width - maxWidth);
-            top = Math.Max(top, size.Height - maxHeight);
-            right = Math.Min(right, maxWidth);
-            bottom = Math.Min(bottom, maxHeight);
+            left = Math.Max(left, baseRect.Right - maxWidth);
+            top = Math.Max(top, baseRect.Bottom - maxHeight);
+            right = Math.Min(right, baseRect.Left + maxWidth);
+            bottom = Math.Min(bottom, baseRect.Top + maxHeight);
 
-            if (right <= left || bottom <= top)
+            if (right <= baseRect.Left || bottom <= baseRect.Top)
             {
-                return new Rect(size);
+                return baseRect;
             }
 
             return new Rect(left, top, right - left, bottom - top);
